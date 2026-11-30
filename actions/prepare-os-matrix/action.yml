@@ -1,0 +1,38 @@
+name: Prepare OS Build Matrix
+description: Build a JSON matrix of enabled OS targets (macOS arm64/x64, Windows x64, Linux x64) for standard multi-OS binary builds.
+inputs:
+  macos-arm64:
+    description: "Include macOS Apple Silicon (arm64)"
+    required: false
+    default: "true"
+  macos-x64:
+    description: "Include macOS Intel (x64)"
+    required: false
+    default: "false"
+  windows-x64:
+    description: "Include Windows x64"
+    required: false
+    default: "false"
+  linux-x64:
+    description: "Include Linux x64"
+    required: false
+    default: "false"
+outputs:
+  matrix:
+    description: "JSON array of build targets"
+    value: ${{ steps.build-matrix.outputs.matrix }}
+  has-targets:
+    description: "true if at least one OS target is selected"
+    value: ${{ steps.build-matrix.outputs.has_targets }}
+runs:
+  using: composite
+  steps:
+    - name: Compute OS build matrix
+      id: build-matrix
+      shell: bash
+      env:
+        OS_MACOS_ARM64: ${{ inputs.macos-arm64 }}
+        OS_MACOS_X64: ${{ inputs.macos-x64 }}
+        OS_WINDOWS_X64: ${{ inputs.windows-x64 }}
+        OS_LINUX_X64: ${{ inputs.linux-x64 }}
+      run: python3 "${{ github.action_path }}/matrix.py"

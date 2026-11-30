@@ -1,0 +1,33 @@
+name: Main Release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+concurrency:
+  group: main-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.event.pull_request.merged == true
+    permissions:
+      contents: write
+      packages: write
+    uses: Darkcrown96/ci-actions/.github/workflows/main-release.yml@v1
+    with:
+      docker: false        # true per pubblicare :X.Y.Z + :latest su GHCR
+      smoke-test: false    # opzionale prima del push
+      binaries: none       # none | go | rust | custom
+    secrets: inherit
+
+  # Decommenta solo se binaries == custom (es. app Tauri / PyInstaller):
+  # binaries-custom:
+  #   needs: release
+  #   permissions:
+  #     contents: write
+  #   uses: ./.github/workflows/release-binaries-custom.yml
+  #   with:
+  #     version: ${{ needs.release.outputs.version }}
+  #   secrets: inherit

@@ -1,0 +1,15 @@
+name: Mark Issues In-Dev
+description: Move all issues referenced by Closes #ID in a merged dev PR from needs-review to in-dev (clean skip for bots).
+inputs:
+  github-token:
+    description: "GitHub token with issues: write permission"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Transition referenced issues to in-dev
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+      run: bash "${{ github.action_path }}/mark-in-dev.sh"

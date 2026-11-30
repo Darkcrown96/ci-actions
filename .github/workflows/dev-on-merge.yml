@@ -1,0 +1,170 @@
+name: Reusable — Dev on Merge
+
+on:
+  workflow_call:
+    inputs:
+      docker:
+        description: "Build and push :dev image to GHCR on merge"
+        required: false
+        type: boolean
+        default: false
+      smoke-test:
+        description: "Run container smoke test before pushing :dev"
+        required: false
+        type: boolean
+        default: false
+      smoke-mode:
+        description: "Smoke test mode: 'cli' or 'http'"
+        required: false
+        type: string
+        default: "cli"
+      smoke-args:
+        description: "CLI args for smoke-mode=cli"
+        required: false
+        type: string
+        default: "--version"
+      smoke-port:
+        description: "Port for smoke-mode=http"
+        required: false
+        type: string
+        default: "8080"
+      smoke-path:
+        description: "HTTP path for smoke-mode=http"
+        required: false
+        type: string
+        default: "/health"
+      dockerfile:
+        description: "Path to Dockerfile"
+        required: false
+        type: string
+        default: "Dockerfile"
+      context:
+        description: "Docker build context"
+        required: false
+        type: string
+        default: "."
+      binaries:
+        description: "Binary builder: 'none', 'go', 'rust', or 'custom'"
+        required: false
+        type: string
+        default: "none"
+      binaries-on-merge:
+        description: "Automatically build binaries on every dev merge (false saves macOS 10x minutes)"
+        required: false
+        type: boolean
+        default: false
+      version-files:
+        description: "Optional comma-separated extra version files to sync"
+        required: false
+        type: string
+        default: ""
+      dispatch-macos-arm64:
+        description: "Manual dispatch: build macOS arm64"
+        required: false
+        type: boolean
+        default: false
+      dispatch-macos-x64:
+        description: "Manual dispatch: build macOS x64"
+        required: false
+        type: boolean
+        default: false
+      dispatch-windows-x64:
+        description: "Manual dispatch: build Windows x64"
+        required: false
+        type: boolean
+        default: false
+      dispatch-linux-x64:
+        description: "Manual dispatch: build Linux x64"
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  bump-and-label:
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      new_sha: ${{ steps.bump.outputs.new_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+
+      - id: bump
+        uses: Darkcrown96/ci-actions/actions/version-bump@v1
+        with:
+          version-files: ${{ inputs.version-files }}
+
+      - uses: Darkcrown96/ci-actions/actions/issue-mark-in-dev@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  docker-dev:
+    needs: bump-and-label
+    if: inputs.docker && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.bump-and-label.outputs.new_sha }}
+
+      - if: inputs.smoke-test
+        uses: Darkcrown96/ci-actions/actions/docker-smoke-test@v1
+        with:
+          build-first: "true"
+          context: ${{ inputs.context }}
+          dockerfile: ${{ inputs.dockerfile }}
+          smoke-mode: ${{ inputs.smoke-mode }}
+          smoke-args: ${{ inputs.smoke-args }}
+          smoke-port: ${{ inputs.smoke-port }}
+          smoke-path: ${{ inputs.smoke-path }}
+
+      - uses: Darkcrown96/ci-actions/actions/docker-build-push@v1
+        with:
+          mode: dev
+          context: ${{ inputs.context }}
+          dockerfile: ${{ inputs.dockerfile }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  binaries-dev-on-merge:
+    needs: bump-and-label
+    if: inputs.binaries-on-merge && (inputs.binaries == 'go' || inputs.binaries == 'rust') && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success'
+    permissions:
+      contents: write
+    uses: Darkcrown96/ci-actions/.github/workflows/release-binaries-std.yml@v1
+    with:
+      ref: ${{ needs.bump-and-label.outputs.new_sha }}
+      builder: ${{ inputs.binaries }}
+      release-tag: dev
+      prerelease: true
+      macos-arm64: true
+      macos-x64: false
+      windows-x64: false
+      linux-x64: true
+    secrets: inherit
+
+  binaries-dev-manual:
+    if: github.event_name == 'workflow_dispatch' && (inputs.binaries == 'go' || inputs.binaries == 'rust')
+    permissions:
+      contents: write
+    uses: Darkcrown96/ci-actions/.github/workflows/release-binaries-std.yml@v1
+    with:
+      ref: ${{ github.ref_name }}
+      builder: ${{ inputs.binaries }}
+      release-tag: dev
+      prerelease: true
+      macos-arm64: ${{ inputs.dispatch-macos-arm64 }}
+      macos-x64: ${{ inputs.dispatch-macos-x64 }}
+      windows-x64: ${{ inputs.dispatch-windows-x64 }}
+      linux-x64: ${{ inputs.dispatch-linux-x64 }}
+    secrets: inherit

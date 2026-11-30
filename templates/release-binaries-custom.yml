@@ -1,0 +1,28 @@
+name: Custom Release Binaries
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Pure SemVer version (X.Y.Z) emitted by main-release"
+        required: true
+        type: string
+
+jobs:
+  build-custom:
+    runs-on: macos-14
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: v${{ inputs.version }}
+
+      - name: Build custom artifacts and upload directly to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: v${{ inputs.version }}
+        run: |
+          echo "Replace this step with your custom build (e.g., Tauri, PyInstaller, codesign) and upload assets with:"
+          echo "gh release upload \"\$REL_TAG\" ./dist/* --clobber"

@@ -1,0 +1,182 @@
+name: Reusable — Standard Multi-OS Binaries
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref or SHA to build"
+        required: true
+        type: string
+      builder:
+        description: "Standard builder type: 'go' or 'rust'"
+        required: true
+        type: string
+      release-tag:
+        description: "Target GitHub Release tag (e.g. 'v1.2.3' or 'dev')"
+        required: true
+        type: string
+      prerelease:
+        description: "Whether the target release is a rolling pre-release"
+        required: false
+        type: boolean
+        default: false
+      macos-arm64:
+        description: "Build macOS Apple Silicon (arm64)"
+        required: false
+        type: boolean
+        default: true
+      macos-x64:
+        description: "Build macOS Intel (x64)"
+        required: false
+        type: boolean
+        default: false
+      windows-x64:
+        description: "Build Windows x64"
+        required: false
+        type: boolean
+        default: false
+      linux-x64:
+        description: "Build Linux x64"
+        required: false
+        type: boolean
+        default: false
+      go-main-pkg:
+        description: "Go main package path"
+        required: false
+        type: string
+        default: "."
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      matrix: ${{ steps.os-matrix.outputs.matrix }}
+      has-targets: ${{ steps.os-matrix.outputs.has-targets }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Ensure rolling pre-release exists
+        if: inputs.prerelease
+        uses: Darkcrown96/ci-actions/actions/auto-release@v1
+        with:
+          tag: ${{ inputs.release-tag }}
+          prerelease: "true"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: os-matrix
+        uses: Darkcrown96/ci-actions/actions/prepare-os-matrix@v1
+        with:
+          macos-arm64: ${{ inputs.macos-arm64 && 'true' || 'false' }}
+          macos-x64: ${{ inputs.macos-x64 && 'true' || 'false' }}
+          windows-x64: ${{ inputs.windows-x64 && 'true' || 'false' }}
+          linux-x64: ${{ inputs.linux-x64 && 'true' || 'false' }}
+
+  build:
+    needs: prepare
+    if: needs.prepare.outputs.has-targets == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Go
+        if: inputs.builder == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build Go binary
+        if: inputs.builder == 'go'
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          TARGET_NAME: ${{ matrix.name }}
+          BIN_EXT: ${{ matrix.ext }}
+          MAIN_PKG: ${{ inputs.go-main-pkg }}
+          REL_TAG: ${{ inputs.release-tag }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          OUT="${REPO_NAME}-${REL_TAG}-${TARGET_NAME}${BIN_EXT}"
+          go build -mod=readonly -trimpath -ldflags="-s -w" -o "$OUT" "$MAIN_PKG"
+          echo "ASSET_FILE=${OUT}" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        if: inputs.builder == 'rust'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Build Rust binary
+        if: inputs.builder == 'rust'
+        shell: bash
+        env:
+          RUST_TARGET: ${{ matrix.rust_target }}
+          TARGET_NAME: ${{ matrix.name }}
+          BIN_EXT: ${{ matrix.ext }}
+          REL_TAG: ${{ inputs.release-tag }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --target "$RUST_TARGET"
+          BIN_SRC="target/${RUST_TARGET}/release/${REPO_NAME}${BIN_EXT}"
+          if [ ! -f "$BIN_SRC" ]; then
+            BIN_SRC=$(find "target/${RUST_TARGET}/release" -maxdepth 1 -type f -perm -111 | head -n 1)
+          fi
+          OUT="${REPO_NAME}-${REL_TAG}-${TARGET_NAME}${BIN_EXT}"
+          cp "$BIN_SRC" "$OUT"
+          echo "ASSET_FILE=${OUT}" >> "$GITHUB_ENV"
+
+      - name: Compute per-target SHA256 and upload directly to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ inputs.release-tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$ASSET_FILE" > "${ASSET_FILE}.sha256"
+          else
+            shasum -a 256 "$ASSET_FILE" > "${ASSET_FILE}.sha256"
+          fi
+          gh release upload "$REL_TAG" "$ASSET_FILE" "${ASSET_FILE}.sha256" --repo "$REPO" --clobber
+
+  checksums:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.has-targets == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Aggregate SHA256SUMS.txt into Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REL_TAG: ${{ inputs.release-tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          WORK_DIR=$(mktemp -d)
+          gh release download "$REL_TAG" --repo "$REPO" --pattern '*.sha256' --dir "$WORK_DIR"
+          cat "$WORK_DIR"/*.sha256 | sort -k2 > "${WORK_DIR}/SHA256SUMS.txt"
+          gh release upload "$REL_TAG" "${WORK_DIR}/SHA256SUMS.txt" --repo "$REPO" --clobber
+          for f in "$WORK_DIR"/*.sha256; do
+            gh release delete-asset "$REL_TAG" "$(basename "$f")" --repo "$REPO" --yes || true
+          done

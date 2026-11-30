@@ -1,0 +1,88 @@
+name: Reusable — PR Checks
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: "Git strategy mode: 'dev-main' (default) or 'main-only'"
+        required: false
+        type: string
+        default: "dev-main"
+      docker:
+        description: "Build Docker image (verify-only, no push)"
+        required: false
+        type: boolean
+        default: false
+      smoke-test:
+        description: "Run container smoke test when docker is true"
+        required: false
+        type: boolean
+        default: false
+      smoke-mode:
+        description: "Smoke test mode: 'cli' or 'http'"
+        required: false
+        type: string
+        default: "cli"
+      smoke-args:
+        description: "CLI args for smoke-mode=cli"
+        required: false
+        type: string
+        default: "--version"
+      smoke-port:
+        description: "Port for smoke-mode=http"
+        required: false
+        type: string
+        default: "8080"
+      smoke-path:
+        description: "HTTP path for smoke-mode=http"
+        required: false
+        type: string
+        default: "/health"
+      dockerfile:
+        description: "Path to Dockerfile"
+        required: false
+        type: string
+        default: "Dockerfile"
+      context:
+        description: "Docker build context"
+        required: false
+        type: string
+        default: "."
+
+jobs:
+  pr-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: Darkcrown96/ci-actions/actions/pr-guard@v1
+        with:
+          mode: ${{ inputs.mode }}
+
+  docker-verify:
+    if: inputs.docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: Darkcrown96/ci-actions/actions/docker-build-push@v1
+        with:
+          mode: verify
+          context: ${{ inputs.context }}
+          dockerfile: ${{ inputs.dockerfile }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - if: inputs.smoke-test
+        uses: Darkcrown96/ci-actions/actions/docker-smoke-test@v1
+        with:
+          build-first: "true"
+          context: ${{ inputs.context }}
+          dockerfile: ${{ inputs.dockerfile }}
+          smoke-mode: ${{ inputs.smoke-mode }}
+          smoke-args: ${{ inputs.smoke-args }}
+          smoke-port: ${{ inputs.smoke-port }}
+          smoke-path: ${{ inputs.smoke-path }}

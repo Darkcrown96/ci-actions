@@ -1,0 +1,53 @@
+name: Lint Workflows & Actions
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install actionlint
+        run: |
+          bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
+          sudo mv ./actionlint /usr/local/bin/actionlint
+          actionlint -version
+
+      - name: Run actionlint on workflows and caller templates
+        run: |
+          actionlint .github/workflows/*.yml \
+            templates/pr-checks.yml \
+            templates/dev-on-merge.yml \
+            templates/main-release.yml \
+            templates/release-binaries-custom.yml
+
+      - name: Validate composite action YAML and dependabot template
+        run: |
+          python3 - <<'PY'
+          import pathlib, yaml
+          files = list(pathlib.Path("actions").glob("*/action.yml")) + [
+              pathlib.Path(".github/dependabot.yml"),
+              pathlib.Path("templates/dependabot.yml"),
+          ]
+          for p in files:
+              data = yaml.safe_load(p.read_text(encoding="utf-8"))
+              assert isinstance(data, dict), f"{p} is not a YAML mapping"
+              print(f"YAML OK: {p}")
+          PY
+
+      - name: Run shellcheck on action scripts
+        run: shellcheck actions/*/*.sh
+
+      - name: Syntax-check Python scripts
+        run: python3 -m py_compile actions/*/*.py

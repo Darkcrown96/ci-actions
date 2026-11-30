@@ -1,0 +1,26 @@
+name: PR Checks
+
+on:
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    uses: Darkcrown96/ci-actions/.github/workflows/pr-checks.yml@v1
+    with:
+      mode: dev-main       # dev-main | main-only
+      docker: false        # true se il repo ha un Dockerfile
+      smoke-test: false    # true per verificare --version o GET /health
+    secrets: inherit
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # Inserisci qui gli step locked dello stack (es. setup-go + go test ./..., setup-bun + bun install --frozen-lockfile && bun test, ecc.)

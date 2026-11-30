@@ -1,0 +1,17 @@
+name: PR Guard
+description: Validate PR conventions (Closes #ID, branch routing, bump labels, duplicate release tag) with clean bot exemptions.
+inputs:
+  mode:
+    description: "Git strategy mode: 'dev-main' (default) or 'main-only'"
+    required: false
+    default: "dev-main"
+runs:
+  using: composite
+  steps:
+    - name: Run PR Guard checks
+      shell: bash
+      env:
+        GUARD_MODE: ${{ inputs.mode }}
+        EVENT_NAME: ${{ github.event_name }}
+        GITHUB_ACTOR_NAME: ${{ github.actor }}
+      run: bash "${{ github.action_path }}/guard.sh"

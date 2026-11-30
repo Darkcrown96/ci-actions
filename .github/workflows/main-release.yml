@@ -1,0 +1,172 @@
+name: Reusable — Main Release (Single Orchestrator)
+
+on:
+  workflow_call:
+    inputs:
+      docker:
+        description: "Build and push :X.Y.Z + :latest to GHCR with untagged cleanup"
+        required: false
+        type: boolean
+        default: false
+      smoke-test:
+        description: "Run container smoke test before pushing release image"
+        required: false
+        type: boolean
+        default: false
+      smoke-mode:
+        description: "Smoke test mode: 'cli' or 'http'"
+        required: false
+        type: string
+        default: "cli"
+      smoke-args:
+        description: "CLI args for smoke-mode=cli"
+        required: false
+        type: string
+        default: "--version"
+      smoke-port:
+        description: "Port for smoke-mode=http"
+        required: false
+        type: string
+        default: "8080"
+      smoke-path:
+        description: "HTTP path for smoke-mode=http"
+        required: false
+        type: string
+        default: "/health"
+      dockerfile:
+        description: "Path to Dockerfile"
+        required: false
+        type: string
+        default: "Dockerfile"
+      context:
+        description: "Docker build context"
+        required: false
+        type: string
+        default: "."
+      binaries:
+        description: "Binary builder: 'none', 'go', 'rust', or 'custom'"
+        required: false
+        type: string
+        default: "none"
+      os-macos-arm64:
+        description: "Build macOS arm64 on main release"
+        required: false
+        type: boolean
+        default: true
+      os-macos-x64:
+        description: "Build macOS x64 on main release"
+        required: false
+        type: boolean
+        default: true
+      os-windows-x64:
+        description: "Build Windows x64 on main release"
+        required: false
+        type: boolean
+        default: true
+      os-linux-x64:
+        description: "Build Linux x64 on main release"
+        required: false
+        type: boolean
+        default: true
+    outputs:
+      version:
+        description: "Released pure SemVer version (X.Y.Z)"
+        value: ${{ jobs.tag-and-release.outputs.version }}
+      tag:
+        description: "Created Git tag (vX.Y.Z)"
+        value: ${{ jobs.tag-and-release.outputs.tag }}
+
+jobs:
+  tag-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Read VERSION and push tag vX.Y.Z (zero commits on main)
+        id: tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f VERSION ]; then
+            echo "::error::VERSION file missing on main."
+            exit 1
+          fi
+          VER=$(tr -d '[:space:]' < VERSION)
+          if ! printf '%s' "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::VERSION '$VER' is not pure SemVer (X.Y.Z)."
+            exit 1
+          fi
+          TAG="v${VER}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag ${TAG} already exists!"
+            exit 1
+          fi
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release with changelog
+        uses: Darkcrown96/ci-actions/actions/auto-release@v1
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          prerelease: "false"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  docker-release:
+    needs: tag-and-release
+    if: inputs.docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.tag-and-release.outputs.tag }}
+
+      - if: inputs.smoke-test
+        uses: Darkcrown96/ci-actions/actions/docker-smoke-test@v1
+        with:
+          build-first: "true"
+          context: ${{ inputs.context }}
+          dockerfile: ${{ inputs.dockerfile }}
+          smoke-mode: ${{ inputs.smoke-mode }}
+          smoke-args: ${{ inputs.smoke-args }}
+          smoke-port: ${{ inputs.smoke-port }}
+          smoke-path: ${{ inputs.smoke-path }}
+
+      - uses: Darkcrown96/ci-actions/actions/docker-build-push@v1
+        with:
+          mode: release
+          version: ${{ needs.tag-and-release.outputs.version }}
+          context: ${{ inputs.context }}
+          dockerfile: ${{ inputs.dockerfile }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  binaries-release:
+    needs: tag-and-release
+    if: inputs.binaries == 'go' || inputs.binaries == 'rust'
+    permissions:
+      contents: write
+    uses: Darkcrown96/ci-actions/.github/workflows/release-binaries-std.yml@v1
+    with:
+      ref: ${{ needs.tag-and-release.outputs.tag }}
+      builder: ${{ inputs.binaries }}
+      release-tag: ${{ needs.tag-and-release.outputs.tag }}
+      prerelease: false
+      macos-arm64: ${{ inputs.os-macos-arm64 }}
+      macos-x64: ${{ inputs.os-macos-x64 }}
+      windows-x64: ${{ inputs.os-windows-x64 }}
+      linux-x64: ${{ inputs.os-linux-x64 }}
+    secrets: inherit

@@ -1,0 +1,23 @@
+name: Version Bump (Pure SemVer)
+description: Bump pure SemVer (X.Y.Z) on dev merge based on PR labels, sync version files, push to dev, and emit new_sha.
+inputs:
+  version-files:
+    description: "Optional comma-separated extra version files to sync (blank = auto-detect standard manifests)"
+    required: false
+    default: ""
+outputs:
+  version:
+    description: "New pure SemVer version (X.Y.Z)"
+    value: ${{ steps.bump.outputs.version }}
+  new_sha:
+    description: "Commit SHA pushed to dev after version bump"
+    value: ${{ steps.bump.outputs.new_sha }}
+runs:
+  using: composite
+  steps:
+    - name: Bump version and sync manifests
+      id: bump
+      shell: bash
+      env:
+        VERSION_FILES_INPUT: ${{ inputs.version-files }}
+      run: bash "${{ github.action_path }}/bump.sh"

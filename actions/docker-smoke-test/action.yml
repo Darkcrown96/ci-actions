@@ -1,0 +1,72 @@
+name: Docker Smoke Test
+description: Verify a freshly built container starts cleanly via CLI command (--version) or HTTP healthcheck (/health).
+inputs:
+  image:
+    description: "Local Docker image tag to test"
+    required: false
+    default: "app-smoke:test"
+  context:
+    description: "Docker build context (if image is not already built)"
+    required: false
+    default: "."
+  dockerfile:
+    description: "Path to Dockerfile"
+    required: false
+    default: "Dockerfile"
+  build-first:
+    description: "Whether to build the image before testing"
+    required: false
+    default: "true"
+  smoke-mode:
+    description: "'cli' (run command and expect exit 0) or 'http' (start container and curl endpoint)"
+    required: false
+    default: "cli"
+  smoke-args:
+    description: "Arguments for 'cli' mode (default: --version)"
+    required: false
+    default: "--version"
+  smoke-port:
+    description: "Container/host port for 'http' mode"
+    required: false
+    default: "8080"
+  smoke-path:
+    description: "HTTP path for 'http' mode"
+    required: false
+    default: "/health"
+runs:
+  using: composite
+  steps:
+    - name: Build local image for smoke test
+      if: inputs.build-first == 'true'
+      shell: bash
+      env:
+        IMG: ${{ inputs.image }}
+        CTX: ${{ inputs.context }}
+        DOCKERFILE: ${{ inputs.dockerfile }}
+      run: docker build -f "$DOCKERFILE" -t "$IMG" "$CTX"
+
+    - name: Run container smoke test
+      shell: bash
+      env:
+        IMG: ${{ inputs.image }}
+        S_MODE: ${{ inputs.smoke-mode }}
+        S_ARGS: ${{ inputs.smoke-args }}
+        S_PORT: ${{ inputs.smoke-port }}
+        S_PATH: ${{ inputs.smoke-path }}
+      run: |
+        set -euo pipefail
+        if [ "$S_MODE" = "cli" ]; then
+          # shellcheck disable=SC2086
+          docker run --rm "$IMG" $S_ARGS
+        elif [ "$S_MODE" = "http" ]; then
+          CONTAINER_NAME="smoke-test-$$"
+          cleanup() {
+            docker stop "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --rm -d --name "$CONTAINER_NAME" -p "${S_PORT}:${S_PORT}" "$IMG"
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:${S_PORT}${S_PATH}"
+        else
+          echo "::error::Invalid smoke-mode '$S_MODE'. Expected 'cli' or 'http'."
+          exit 1
+        fi

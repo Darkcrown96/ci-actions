@@ -1,0 +1,36 @@
+name: Dev on Merge
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [dev]
+  workflow_dispatch:
+    inputs:
+      macos_arm64: { description: 'Test build macOS Apple Silicon', type: boolean, default: true }
+      macos_x64:   { description: 'Test build macOS Intel',         type: boolean, default: false }
+      windows_x64: { description: 'Test build Windows x64',         type: boolean, default: false }
+      linux_x64:   { description: 'Test build Linux x64',           type: boolean, default: false }
+
+concurrency:
+  group: dev-on-merge
+  cancel-in-progress: false
+
+jobs:
+  on-dev:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    permissions:
+      contents: write
+      issues: write
+      packages: write
+    uses: Darkcrown96/ci-actions/.github/workflows/dev-on-merge.yml@v1
+    with:
+      docker: false               # true per pubblicare :dev su GHCR ai merge
+      smoke-test: false           # opzionale prima del push :dev
+      binaries: none              # none | go | rust | custom
+      binaries-on-merge: false    # false di default (risparmia minuti macOS 10x)
+      version-files: ""           # vuoto = auto-detect (VERSION, package.json, pyproject.toml, Cargo.toml...)
+      dispatch-macos-arm64: ${{ inputs.macos_arm64 == true }}
+      dispatch-macos-x64:   ${{ inputs.macos_x64 == true }}
+      dispatch-windows-x64: ${{ inputs.windows_x64 == true }}
+      dispatch-linux-x64:   ${{ inputs.linux_x64 == true }}
+    secrets: inherit

@@ -1,0 +1,98 @@
+name: Docker Build & Push (GHCR + Untagged Cleanup)
+description: Build container image (verify-only on PR, :dev on dev merge, or :X.Y.Z + :latest on main release) and purge untagged GHCR digests.
+inputs:
+  mode:
+    description: "'verify' (build-only, no push), 'dev' (push :dev), or 'release' (push :X.Y.Z and :latest)"
+    required: true
+  version:
+    description: "Pure SemVer version (required when mode == release)"
+    required: false
+    default: ""
+  context:
+    description: "Docker build context"
+    required: false
+    default: "."
+  dockerfile:
+    description: "Path to Dockerfile"
+    required: false
+    default: "Dockerfile"
+  github-token:
+    description: "GitHub token with packages: write permission"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Compute lowercase GHCR image and tags
+      id: meta
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        VER: ${{ inputs.version }}
+        FULL_REPO: ${{ github.repository }}
+      run: |
+        set -euo pipefail
+        LOWER_REPO=$(printf '%s' "$FULL_REPO" | tr '[:upper:]' '[:lower:]')
+        PKG_NAME=$(printf '%s' "${LOWER_REPO#*/}")
+        IMAGE="ghcr.io/${LOWER_REPO}"
+        echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+        echo "package_name=${PKG_NAME}" >> "$GITHUB_OUTPUT"
+
+        case "$MODE" in
+          verify)
+            echo "push=false" >> "$GITHUB_OUTPUT"
+            echo "tags=${IMAGE}:pr-verify" >> "$GITHUB_OUTPUT"
+            ;;
+          dev)
+            echo "push=true" >> "$GITHUB_OUTPUT"
+            echo "tags=${IMAGE}:dev" >> "$GITHUB_OUTPUT"
+            ;;
+          release)
+            if [ -z "$VER" ]; then
+              echo "::error::'version' input is required when mode is 'release'."
+              exit 1
+            fi
+            echo "push=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "tags<<EOF"
+              echo "${IMAGE}:${VER}"
+              echo "${IMAGE}:latest"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            ;;
+          *)
+            echo "::error::Invalid docker-build-push mode '$MODE'."
+            exit 1
+            ;;
+        esac
+
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+
+    - name: Log in to GHCR
+      if: steps.meta.outputs.push == 'true'
+      uses: docker/login-action@v3
+      with:
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ inputs.github-token }}
+
+    - name: Build (and push) container image
+      uses: docker/build-push-action@v6
+      with:
+        context: ${{ inputs.context }}
+        file: ${{ inputs.dockerfile }}
+        push: ${{ steps.meta.outputs.push == 'true' }}
+        load: ${{ steps.meta.outputs.push == 'false' }}
+        tags: ${{ steps.meta.outputs.tags }}
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+
+    - name: Cleanup untagged GHCR container images
+      if: steps.meta.outputs.push == 'true'
+      uses: actions/delete-package-versions@v5
+      with:
+        package-name: ${{ steps.meta.outputs.package_name }}
+        package-type: container
+        min-versions-to-keep: 0
+        delete-only-untagged-versions: "true"
+        token: ${{ inputs.github-token }}
