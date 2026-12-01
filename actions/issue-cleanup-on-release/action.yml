@@ -1,0 +1,19 @@
+name: Cleanup Issue State Labels on Release
+description: Remove temporary workflow state labels (in-dev, needs-review, in-progress, ready-for-agent, blocked) from all issues included in a main release while preserving type labels.
+inputs:
+  tag:
+    description: "Newly created release tag (e.g. v1.2.3)"
+    required: true
+  github-token:
+    description: "GitHub token with issues: write permission"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Remove workflow state labels from released issues
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        RELEASE_TAG: ${{ inputs.tag }}
+        REPO: ${{ github.repository }}
+      run: bash "${{ github.action_path }}/cleanup.sh"

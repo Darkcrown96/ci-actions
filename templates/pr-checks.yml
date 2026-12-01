@@ -11,6 +11,10 @@ concurrency:
 
 jobs:
   checks:
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
     uses: Darkcrown96/ci-actions/.github/workflows/pr-checks.yml@v1
     with:
       mode: dev-main       # dev-main | main-only

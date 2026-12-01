@@ -18,7 +18,7 @@ This repository is the **single source of truth** for CI logic and caller templa
 5. Configure your repository settings on GitHub:
    - Keep **Automatically delete head branches** **disabled** (`delete_branch_on_merge: false`) in `dev-main` mode so `dev` is never deleted on `dev -> main` releases (`dev-on-merge.yml` automatically deletes merged `feat/*` branches instead; in `main-only` mode you can enable `delete_branch_on_merge: true`).
    - Under **Allow squash merging**, select **Default to pull request title and description** (`PR_TITLE` + `PR_BODY`) so `Closes #<id>` and Conventional Commit prefixes are always preserved on `dev`.
-   - Create labels: `inbox`, `ready-for-agent`, `in-progress`, `blocked`, `needs-review`, `in-dev`, `spec`, `bug`, `feature`, `refactor`, `chore`, `bump:minor`, `bump:major`.
+   - Create labels: `inbox`, `ready-for-agent`, `in-progress`, `blocked`, `needs-review`, `in-dev`, `spec`, `release`, `bug`, `feature`, `refactor`, `chore`, `bump:minor`, `bump:major`.
    - **Zero-PAT branch protection note:** `main` can enforce *Require a pull request before merging* (only `git tag` is pushed to `main`); do **not** enable *Require a pull request* on `dev` if you want to stay Zero-PAT (`version-bump` pushes directly to `dev`).
 
 ---

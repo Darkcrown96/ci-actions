@@ -82,6 +82,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      issues: write
     outputs:
       version: ${{ steps.tag.outputs.version }}
       tag: ${{ steps.tag.outputs.tag }}
@@ -114,6 +115,12 @@ jobs:
           git push origin "$TAG"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Clean workflow state labels from released issues
+        uses: Darkcrown96/ci-actions/actions/issue-cleanup-on-release@v1
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish GitHub Release with changelog
         uses: Darkcrown96/ci-actions/actions/auto-release@v1

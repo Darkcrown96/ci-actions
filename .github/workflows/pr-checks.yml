@@ -53,6 +53,10 @@ jobs:
   pr-guard:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +65,12 @@ jobs:
       - uses: Darkcrown96/ci-actions/actions/pr-guard@v1
         with:
           mode: ${{ inputs.mode }}
+
+      - name: Label & summarize Release PR (dev -> main)
+        if: inputs.mode == 'dev-main' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev'
+        uses: Darkcrown96/ci-actions/actions/release-pr-summary@v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
   docker-verify:
     if: inputs.docker

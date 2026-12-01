@@ -14,6 +14,7 @@ jobs:
     if: github.event.pull_request.merged == true
     permissions:
       contents: write
+      issues: write
       packages: write
     uses: Darkcrown96/ci-actions/.github/workflows/main-release.yml@v1
     with:

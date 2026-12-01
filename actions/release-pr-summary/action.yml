@@ -1,0 +1,16 @@
+name: Release PR Summary & Label
+description: Auto-label dev->main Release PRs with 'release' and populate PR body with merged PRs/commits changelog preview and included Closes #ID issues while preserving custom notes.
+inputs:
+  github-token:
+    description: "GitHub token with pull-requests: write and issues: write"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Label Release PR and generate summary
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        EVENT_NAME: ${{ github.event_name }}
+      run: bash "${{ github.action_path }}/summary.sh"
