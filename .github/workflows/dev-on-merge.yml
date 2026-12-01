@@ -91,7 +91,7 @@ jobs:
       version: ${{ steps.bump.outputs.version }}
       new_sha: ${{ steps.bump.outputs.new_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: dev
           fetch-depth: 0
@@ -135,7 +135,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.bump-and-label.outputs.new_sha }}
 
