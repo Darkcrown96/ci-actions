@@ -41,10 +41,12 @@ runs:
           verify)
             echo "push=false" >> "$GITHUB_OUTPUT"
             echo "tags=${IMAGE}:pr-verify" >> "$GITHUB_OUTPUT"
+            echo "cache_to=type=gha,mode=max" >> "$GITHUB_OUTPUT"
             ;;
           dev)
             echo "push=true" >> "$GITHUB_OUTPUT"
             echo "tags=${IMAGE}:dev" >> "$GITHUB_OUTPUT"
+            echo "cache_to=type=gha,mode=max" >> "$GITHUB_OUTPUT"
             ;;
           release)
             if [ -z "$VER" ]; then
@@ -52,6 +54,7 @@ runs:
               exit 1
             fi
             echo "push=true" >> "$GITHUB_OUTPUT"
+            echo "cache_to=" >> "$GITHUB_OUTPUT"
             {
               echo "tags<<EOF"
               echo "${IMAGE}:${VER}"
@@ -85,7 +88,7 @@ runs:
         load: ${{ steps.meta.outputs.push == 'false' }}
         tags: ${{ steps.meta.outputs.tags }}
         cache-from: type=gha
-        cache-to: ${{ inputs.mode == 'release' && '' || 'type=gha,mode=max' }}
+        cache-to: ${{ steps.meta.outputs.cache_to }}
 
     - name: Cleanup untagged GHCR container images
       if: steps.meta.outputs.push == 'true'
