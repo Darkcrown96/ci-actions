@@ -85,7 +85,7 @@ runs:
         load: ${{ steps.meta.outputs.push == 'false' }}
         tags: ${{ steps.meta.outputs.tags }}
         cache-from: type=gha
-        cache-to: type=gha,mode=max
+        cache-to: ${{ inputs.mode == 'release' && '' || 'type=gha,mode=max' }}
 
     - name: Cleanup untagged GHCR container images
       if: steps.meta.outputs.push == 'true'

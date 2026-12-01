@@ -105,6 +105,27 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Delete merged head branch (never dev or main)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          HEAD_REF=$(jq -r '.pull_request.head.ref // ""' "$GITHUB_EVENT_PATH")
+          HEAD_REPO=$(jq -r '.pull_request.head.repo.full_name // ""' "$GITHUB_EVENT_PATH")
+          if [ -z "$HEAD_REF" ] || [ "$HEAD_REF" = "dev" ] || [ "$HEAD_REF" = "main" ]; then
+            echo "Skipping branch deletion for protected/permanent ref '$HEAD_REF'."
+            exit 0
+          fi
+          if [ "$HEAD_REPO" != "$REPO" ]; then
+            echo "Skipping branch deletion for fork PR ($HEAD_REPO)."
+            exit 0
+          fi
+          gh api -X DELETE "repos/${REPO}/git/refs/heads/${HEAD_REF}" >/dev/null 2>&1 \
+            && echo "Deleted merged head branch '${HEAD_REF}'." \
+            || echo "Branch '${HEAD_REF}' already deleted."
+
   docker-dev:
     needs: bump-and-label
     if: inputs.docker && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success'
