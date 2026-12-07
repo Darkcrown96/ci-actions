@@ -18,14 +18,17 @@ jobs:
       packages: write
     uses: Darkcrown96/ci-actions/.github/workflows/main-release.yml@v1
     with:
+      mode: dev-main       # dev-main | main-only
       docker: false        # true per pubblicare :X.Y.Z + :latest su GHCR
       smoke-test: false    # opzionale prima del push
       binaries: none       # none | go | rust | custom
+      # version-files: ""  # solo in main-only se hai manifest custom oltre a VERSION/package.json/pyproject.toml/Cargo.toml
     secrets: inherit
 
   # Decommenta solo se binaries == custom (es. app Tauri / PyInstaller):
   # binaries-custom:
   #   needs: release
+  #   if: needs.release.outputs.skipped != 'true'
   #   permissions:
   #     contents: write
   #   uses: ./.github/workflows/release-binaries-custom.yml

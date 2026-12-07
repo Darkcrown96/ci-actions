@@ -3,6 +3,16 @@ name: Reusable — Main Release (Single Orchestrator)
 on:
   workflow_call:
     inputs:
+      mode:
+        description: "Git strategy mode: 'dev-main' (default) or 'main-only'"
+        required: false
+        type: string
+        default: "dev-main"
+      version-files:
+        description: "Optional comma-separated extra version files to sync (used in main-only mode)"
+        required: false
+        type: string
+        default: ""
       docker:
         description: "Build and push :X.Y.Z + :latest to GHCR with untagged cleanup"
         required: false
@@ -75,6 +85,9 @@ on:
       tag:
         description: "Created Git tag (vX.Y.Z)"
         value: ${{ jobs.tag-and-release.outputs.tag }}
+      skipped:
+        description: "True when skip-release label bypassed bump/tag/release"
+        value: ${{ jobs.tag-and-release.outputs.skipped }}
 
 jobs:
   tag-and-release:
@@ -86,13 +99,34 @@ jobs:
     outputs:
       version: ${{ steps.tag.outputs.version }}
       tag: ${{ steps.tag.outputs.tag }}
+      skipped: ${{ steps.check.outputs.skipped }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
 
-      - name: Read VERSION and push tag vX.Y.Z (zero commits on main)
+      - name: Check skip-release label
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if jq -e 'any(.pull_request.labels[]?; .name == "skip-release")' "$GITHUB_EVENT_PATH" >/dev/null 2>&1; then
+            echo "skip-release label detected: skipping bump, tag, GitHub Release, and artifact builds."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skipped=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump version on main (main-only mode)
+        if: steps.check.outputs.skipped != 'true' && inputs.mode == 'main-only'
+        uses: Darkcrown96/ci-actions/actions/version-bump@v1
+        with:
+          branch: main
+          version-files: ${{ inputs.version-files }}
+
+      - name: Read VERSION and push tag vX.Y.Z
+        if: steps.check.outputs.skipped != 'true'
         id: tag
         shell: bash
         run: |
@@ -116,13 +150,15 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
-      - name: Clean workflow state labels from released issues
+      - name: Clean workflow state labels from closed issues
         uses: Darkcrown96/ci-actions/actions/issue-cleanup-on-release@v1
         with:
           tag: ${{ steps.tag.outputs.tag }}
+          mode: ${{ inputs.mode }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Publish GitHub Release with changelog
+        if: steps.check.outputs.skipped != 'true'
         uses: Darkcrown96/ci-actions/actions/auto-release@v1
         with:
           tag: ${{ steps.tag.outputs.tag }}
@@ -131,7 +167,7 @@ jobs:
 
   docker-release:
     needs: tag-and-release
-    if: inputs.docker
+    if: inputs.docker && needs.tag-and-release.outputs.skipped != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -163,7 +199,7 @@ jobs:
 
   binaries-release:
     needs: tag-and-release
-    if: inputs.binaries == 'go' || inputs.binaries == 'rust'
+    if: (inputs.binaries == 'go' || inputs.binaries == 'rust') && needs.tag-and-release.outputs.skipped != 'true'
     permissions:
       contents: write
     uses: Darkcrown96/ci-actions/.github/workflows/release-binaries-std.yml@v1

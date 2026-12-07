@@ -67,7 +67,7 @@ jobs:
           mode: ${{ inputs.mode }}
 
       - name: Label & summarize Release PR (dev -> main)
-        if: inputs.mode == 'dev-main' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev'
+        if: inputs.mode == 'dev-main' && github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'skip-release')
         uses: Darkcrown96/ci-actions/actions/release-pr-summary@v1
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}

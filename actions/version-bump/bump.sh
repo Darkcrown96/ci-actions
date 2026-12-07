@@ -111,12 +111,13 @@ fi
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
+TARGET_BRANCH="${TARGET_BRANCH:-dev}"
 # Stage only touched version files
 git add -- "${CHANGED_FILES[@]}"
 git commit -m "chore(release): bump version to ${NEW_VERSION}"
-git push origin HEAD:dev
+git push origin "HEAD:${TARGET_BRANCH}"
 
 NEW_SHA=$(git rev-parse HEAD)
-echo "Pushed ${NEW_VERSION} at commit ${NEW_SHA}"
+echo "Pushed ${NEW_VERSION} to ${TARGET_BRANCH} at commit ${NEW_SHA}"
 echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
 echo "new_sha=${NEW_SHA}" >> "$GITHUB_OUTPUT"

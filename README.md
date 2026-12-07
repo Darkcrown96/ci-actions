@@ -18,8 +18,8 @@ This repository is the **single source of truth** for CI logic and caller templa
 5. Configure your repository settings on GitHub:
    - Keep **Automatically delete head branches** **disabled** (`delete_branch_on_merge: false`) in `dev-main` mode so `dev` is never deleted on `dev -> main` releases (`dev-on-merge.yml` automatically deletes merged `feat/*` branches instead; in `main-only` mode you can enable `delete_branch_on_merge: true`).
    - Under **Allow squash merging**, select **Default to pull request title and description** (`PR_TITLE` + `PR_BODY`) so `Closes #<id>` and Conventional Commit prefixes are always preserved on `dev`.
-   - Create labels: `inbox`, `ready-for-agent`, `in-progress`, `blocked`, `needs-review`, `in-dev`, `spec`, `release`, `bug`, `feature`, `refactor`, `chore`, `bump:minor`, `bump:major`.
-   - **Zero-PAT branch protection note:** `main` can enforce *Require a pull request before merging* (only `git tag` is pushed to `main`); do **not** enable *Require a pull request* on `dev` if you want to stay Zero-PAT (`version-bump` pushes directly to `dev`).
+   - Create labels: `inbox`, `ready-for-agent`, `in-progress`, `blocked`, `needs-review`, `in-dev` *(dev-main only)*, `spec`, `release` *(dev-main only)*, `bug`, `feature`, `refactor`, `chore`, `bump:minor`, `bump:major`, `skip-release`.
+   - **Zero-PAT branch protection note:** in `dev-main`, `main` can enforce *Require a pull request before merging* (only `git tag` is pushed to `main`), while `dev` must not enforce *Require a pull request* (`version-bump` pushes directly to `dev`). In `main-only`, `main` must not enforce *Require a pull request* (`version-bump` pushes directly to `main`).
 
 ---
 
@@ -27,9 +27,9 @@ This repository is the **single source of truth** for CI logic and caller templa
 
 | Caller File | Trigger | Reusable Target | What It Does |
 | :--- | :--- | :--- | :--- |
-| `pr-checks.yml` | PR opened/updated (`dev`, `main`) | `pr-checks.yml@v1` | Runs `pr-guard` (`Closes #ID` with bot exemption, blocks `feat -> main` and `bump:*` on `main`, checks duplicate tag) + your stack `test` job + optional Docker verify & `docker-smoke-test`. |
-| `dev-on-merge.yml` | Human Squash & merge to `dev` *(or manual `workflow_dispatch`)* | `dev-on-merge.yml@v1` | Queued (`cancel-in-progress: false`). On merge: bumps pure SemVer (`patch` / `bump:minor` / `bump:major`) across `VERSION` and manifests → checks out `new_sha` → marks all `Closes #ID` issues `in-dev` → optional Docker `:dev` + GHCR cleanup → optional `dev` Pre-release binaries. On manual dispatch: skips bump/`in-dev`, builds checked OSes into rolling `dev` Pre-release in **Releases**. |
-| `main-release.yml` | Human Merge commit `dev -> main` | `main-release.yml@v1` | Single release orchestrator, queued (`cancel-in-progress: false`). Pushes `git tag vX.Y.Z` only (zero commits on `main`, zero merge-back) + publishes GitHub Release with changelog from Conventional Commits + 1 Docker build `:X.Y.Z`/`:latest` with GHCR cleanup + optional multi-OS binaries & `SHA256SUMS.txt` attached directly to Release `vX.Y.Z`. |
+| `pr-checks.yml` | PR opened/updated (`dev`, `main`) | `pr-checks.yml@v1` | Runs `pr-guard` (`Closes #ID` with bot exemption, rejects `skip-release` + `bump:*`, blocks `feat -> main` and `bump:*` on `main` in `dev-main`, checks duplicate tag unless `skip-release`) + `release-pr-summary` (auto-labels `release` & summarizes `dev -> main`) + your stack `test` job + optional Docker verify & `docker-smoke-test`. |
+| `dev-on-merge.yml` | Human Squash & merge to `dev` *(or manual `workflow_dispatch`)* | `dev-on-merge.yml@v1` | Queued (`cancel-in-progress: false`). On merge: bumps pure SemVer (`patch` / `bump:minor` / `bump:major`) across `VERSION` and manifests → checks out `new_sha` → marks all `Closes #ID` issues `in-dev` → deletes merged `feat/*` branch → optional Docker `:dev` + GHCR cleanup → optional `dev` Pre-release binaries. With label `skip-release`: skips bump, Docker `:dev`, and binaries while still marking issues `in-dev` and deleting `feat/*`. |
+| `main-release.yml` | Human Merge (`dev -> main` in `dev-main`, or `feat/* -> main` in `main-only`) | `main-release.yml@v1` | Single release orchestrator, queued (`cancel-in-progress: false`). In `dev-main`: pushes `git tag vX.Y.Z` only (zero commits on `main`). In `main-only`: runs `version-bump` on `main` then tags `vX.Y.Z`. Always runs `issue-cleanup-on-release` (removes `in-dev`/`needs-review`/state labels from closed issues), publishes GitHub Release + changelog + optional Docker `:X.Y.Z`/`:latest` + binaries. With label `skip-release`: skips bump, tag, Release, Docker, and binaries — runs issue label cleanup only. |
 
 ---
 
@@ -37,12 +37,12 @@ This repository is the **single source of truth** for CI logic and caller templa
 
 | Input | Workflow(s) | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `mode` | `pr-checks` | `dev-main` | `dev-main` (standard) or `main-only` (lightweight PR-to-main repos). |
+| `mode` | `pr-checks`, `main-release` | `dev-main` | `dev-main` (standard) or `main-only` (PR-to-main with Continuous Delivery release & `skip-release`). |
 | `docker` | all 3 | `false` | Enables Docker verify (`pr-checks`), `:dev` push (`dev-on-merge`), or `:X.Y.Z`+`:latest` push (`main-release`) + mandatory untagged GHCR cleanup. |
 | `smoke-test` | all 3 | `false` | Runs `docker-smoke-test` (`smoke-mode: cli\|http`, `smoke-args`, `smoke-port`, `smoke-path`) before pushing. |
 | `binaries` | `dev-on-merge`, `main-release` | `none` | `none`, `go`, `rust`, or `custom`. Binaries are **always** published to **Releases** (never CI artifacts). |
 | `binaries-on-merge` | `dev-on-merge` | `false` | Keep `false` by default to save 10x macOS runner minutes; trigger manual `workflow_dispatch` on `dev` with OS checkboxes when testing executables. |
-| `version-files` | `dev-on-merge` | `""` | Blank auto-detects `VERSION`, `package.json`, `pyproject.toml`, `Cargo.toml`, `tauri.conf.json`. Pass comma-separated paths for extra files (e.g. `internal/version.go,pkg/version.py`). |
+| `version-files` | `dev-on-merge`, `main-release` | `""` | Blank auto-detects `VERSION`, `package.json`, `pyproject.toml`, `Cargo.toml`, `tauri.conf.json`. Pass comma-separated paths for extra files (e.g. `internal/version.go,pkg/version.py`). |
 
 ---
 

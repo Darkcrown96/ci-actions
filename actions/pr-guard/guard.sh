@@ -35,6 +35,15 @@ has_bump_label() {
   printf '%s\n' "$LABELS" | grep -qE '^bump:(minor|major|patch)$'
 }
 
+has_skip_release() {
+  printf '%s\n' "$LABELS" | grep -qx "skip-release"
+}
+
+if has_skip_release && has_bump_label; then
+  echo "::error::Labels 'skip-release' and 'bump:*' are mutually exclusive. Remove one of them."
+  exit 1
+fi
+
 if [ "$MODE" = "main-only" ]; then
   if [ "$BASE_REF" != "main" ]; then
     echo "::error::In 'main-only' mode, PRs must target 'main' (got '$BASE_REF')."
@@ -68,6 +77,10 @@ if [ "$BASE_REF" = "main" ]; then
   if has_bump_label; then
     echo "::error::Labels 'bump:*' are forbidden on PRs targeting 'main'. Apply bump labels only on PRs targeting 'dev'."
     exit 1
+  fi
+  if has_skip_release; then
+    echo "PR Guard passed (dev-main -> main, skip-release sync only)."
+    exit 0
   fi
   if [ ! -f VERSION ]; then
     echo "::error::VERSION file is missing in repository root."

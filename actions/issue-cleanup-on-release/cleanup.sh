@@ -1,18 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PREV_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$RELEASE_TAG" | head -n 1 || true)
-if [ -n "$PREV_TAG" ]; then
-  RANGE="${PREV_TAG}..${RELEASE_TAG}"
-else
-  RANGE="${RELEASE_TAG}"
-fi
-
+MODE="${CLEANUP_MODE:-dev-main}"
 PR_BODY=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || echo "")
+
+COMMIT_TEXT=""
+if [ -n "${RELEASE_TAG:-}" ]; then
+  PREV_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$RELEASE_TAG" | head -n 1 || true)
+  if [ -n "$PREV_TAG" ]; then
+    RANGE="${PREV_TAG}..${RELEASE_TAG}"
+  else
+    RANGE="${RELEASE_TAG}"
+  fi
+  COMMIT_TEXT=$(git log "$RANGE" --no-merges --format="%B")
+elif [ "$MODE" = "main-only" ]; then
+  COMMIT_TEXT=$(git log -1 --format="%B")
+else
+  PREV_TAG=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+  if [ -n "$PREV_TAG" ]; then
+    COMMIT_TEXT=$(git log "${PREV_TAG}..HEAD" --no-merges --format="%B")
+  else
+    COMMIT_TEXT=$(git log HEAD --no-merges --format="%B")
+  fi
+fi
 
 mapfile -t ISSUE_IDS < <(
   {
-    git log "$RANGE" --no-merges --format="%B"
+    printf '%s\n' "$COMMIT_TEXT"
     printf '\n%s\n' "$PR_BODY"
   } \
     | grep -oiE '(close[sd]?|fix(e[sd])?|resolve[sd]?)[[:space:]]+#[0-9]+' \
@@ -21,17 +35,17 @@ mapfile -t ISSUE_IDS < <(
 )
 
 if [ "${#ISSUE_IDS[@]}" -eq 0 ]; then
-  echo "No referenced issues found for release ${RELEASE_TAG}. Nothing to clean up."
+  echo "No referenced issues found for cleanup (tag='${RELEASE_TAG:-none}', mode='${MODE}')."
   exit 0
 fi
 
 STATE_LABELS=("in-dev" "needs-review" "in-progress" "ready-for-agent" "blocked")
 
 for ID in "${ISSUE_IDS[@]}"; do
-  echo "Cleaning state labels on released issue #${ID}..."
+  echo "Cleaning state labels on issue #${ID}..."
   for LBL in "${STATE_LABELS[@]}"; do
     gh api -X DELETE "repos/${REPO}/issues/${ID}/labels/${LBL}" >/dev/null 2>&1 || true
   done
 done
 
-echo "Cleaned state labels on ${#ISSUE_IDS[@]} released issue(s)."
+echo "Cleaned state labels on ${#ISSUE_IDS[@]} issue(s)."

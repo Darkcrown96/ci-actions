@@ -90,15 +90,30 @@ jobs:
     outputs:
       version: ${{ steps.bump.outputs.version }}
       new_sha: ${{ steps.bump.outputs.new_sha }}
+      skipped: ${{ steps.check.outputs.skipped }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: dev
           fetch-depth: 0
 
+      - name: Check skip-release label
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          if jq -e 'any(.pull_request.labels[]?; .name == "skip-release")' "$GITHUB_EVENT_PATH" >/dev/null 2>&1; then
+            echo "skip-release label detected: skipping version bump and dev artifact builds."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skipped=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - id: bump
+        if: steps.check.outputs.skipped != 'true'
         uses: Darkcrown96/ci-actions/actions/version-bump@v1
         with:
+          branch: dev
           version-files: ${{ inputs.version-files }}
 
       - uses: Darkcrown96/ci-actions/actions/issue-mark-in-dev@v1
@@ -128,7 +143,7 @@ jobs:
 
   docker-dev:
     needs: bump-and-label
-    if: inputs.docker && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success'
+    if: inputs.docker && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success' && needs.bump-and-label.outputs.skipped != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -159,7 +174,7 @@ jobs:
 
   binaries-dev-on-merge:
     needs: bump-and-label
-    if: inputs.binaries-on-merge && (inputs.binaries == 'go' || inputs.binaries == 'rust') && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success'
+    if: inputs.binaries-on-merge && (inputs.binaries == 'go' || inputs.binaries == 'rust') && github.event_name == 'pull_request' && needs.bump-and-label.result == 'success' && needs.bump-and-label.outputs.skipped != 'true'
     permissions:
       contents: write
     uses: Darkcrown96/ci-actions/.github/workflows/release-binaries-std.yml@v1
