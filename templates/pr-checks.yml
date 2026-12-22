@@ -26,5 +26,5 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Inserisci qui gli step locked dello stack (es. setup-go + go test ./..., setup-bun + bun install --frozen-lockfile && bun test, ecc.)
