@@ -3,6 +3,14 @@ set -euo pipefail
 
 PR_BODY=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH")
 
+# Remove PR review state labels from the merged PR (feature PR in main-only/dev-main)
+PR_NUMBER=$(jq -r '.pull_request.number // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)
+if [ -n "$PR_NUMBER" ]; then
+  for LBL in "review:pending" "review:changes-requested" "review:ready"; do
+    gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${LBL}" >/dev/null 2>&1 || true
+  done
+fi
+
 # Extract ALL unique issue numbers referenced by Closes/Fixes/Resolves #<id>
 mapfile -t ISSUE_IDS < <(
   printf '%s\n' "$PR_BODY" \

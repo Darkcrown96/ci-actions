@@ -1,5 +1,5 @@
 name: Mark Issues In-Dev
-description: Move all issues referenced by Closes #ID in a merged dev PR from needs-review to in-dev (clean skip for bots).
+description: Move all issues referenced by Closes #ID in a merged dev PR from needs-review to in-dev and remove review:* labels from the merged PR (clean skip for bots).
 inputs:
   github-token:
     description: "GitHub token with issues: write permission"
