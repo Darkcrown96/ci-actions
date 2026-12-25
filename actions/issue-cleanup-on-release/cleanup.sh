@@ -4,12 +4,18 @@ set -euo pipefail
 MODE="${CLEANUP_MODE:-dev-main}"
 PR_BODY=$(jq -r '.pull_request.body // ""' "$GITHUB_EVENT_PATH" 2>/dev/null || echo "")
 
-# Remove PR review state labels from the merged PR (feature PR in main-only/dev-main)
+# Remove PR review state labels present on the merged PR
 PR_NUMBER=$(jq -r '.pull_request.number // empty' "$GITHUB_EVENT_PATH" 2>/dev/null || true)
 if [ -n "$PR_NUMBER" ]; then
-  for LBL in "review:pending" "review:changes-requested" "review:ready"; do
-    gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${LBL}" >/dev/null 2>&1 || true
-  done
+  while IFS= read -r LBL; do
+    [ -n "$LBL" ] || continue
+    echo "Removing PR label '${LBL}' from PR #${PR_NUMBER}..."
+    if ! ERR=$(gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${LBL}" 2>&1); then
+      echo "::warning::Failed to remove label '${LBL}' from PR #${PR_NUMBER}: ${ERR}"
+    fi
+  done < <(
+    jq -r '.pull_request.labels[]?.name | select(. == "review:pending" or . == "review:changes-requested" or . == "review:ready")' "$GITHUB_EVENT_PATH" 2>/dev/null || true
+  )
 fi
 
 COMMIT_TEXT=""
