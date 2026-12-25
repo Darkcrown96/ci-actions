@@ -1,5 +1,5 @@
 name: Cleanup Issue State Labels on Release
-description: Remove temporary workflow state labels (in-dev, needs-review, in-progress, ready-for-agent, blocked) from all issues closed by a merge to main while preserving type labels.
+description: Remove temporary workflow state labels (in-dev, needs-review, in-progress, ready-for-agent, blocked) from all issues closed by a merge to main, and review:* labels from the merged PR, while preserving type labels.
 inputs:
   tag:
     description: "Newly created release tag (e.g. v1.2.3). Leave empty when skip-release is active."
