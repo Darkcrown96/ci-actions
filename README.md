@@ -55,3 +55,20 @@ This repository is the **single source of truth** for CI logic and caller templa
 - `docker-smoke-test/` — CLI (`--version`) or HTTP (`GET /health` with retry) verification.
 - `auto-release/` — GitHub Release `vX.Y.Z` changelog generator & rolling `dev` Pre-release manager.
 - `prepare-os-matrix/` — Dynamic OS build matrix (`macos-14`, `macos-15-intel`, `windows-latest`, `ubuntu-latest`).
+
+---
+
+## Development
+
+- Agent configuration & hard boundaries: [`.agent-docs/domain.md`](.agent-docs/domain.md)
+- Domain glossary: [`GLOSSARY.md`](GLOSSARY.md)
+- Architectural decisions: [`docs/adr/`](docs/adr/)
+- Releases are manual: the human publishes `v1.x.y` tags and moves the floating `@v1`.
+
+Local verification (same checks as `lint.yml`):
+
+```bash
+actionlint .github/workflows/*.yml templates/pr-checks.yml templates/dev-on-merge.yml templates/main-release.yml templates/release-binaries-custom.yml
+shellcheck actions/*/*.sh
+python3 -m py_compile actions/*/*.py
+```
