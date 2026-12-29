@@ -63,7 +63,7 @@ This repository is the **single source of truth** for CI logic and caller templa
 - Agent configuration & hard boundaries: [`.agent-docs/domain.md`](.agent-docs/domain.md)
 - Domain glossary: [`GLOSSARY.md`](GLOSSARY.md)
 - Architectural decisions: [`docs/adr/`](docs/adr/)
-- Releases are manual: the human publishes `v1.x.y` tags and moves the floating `@v1`.
+- Releases (`v1.x.y` + floating `@v1`) and label cleanup are automated by [`.github/workflows/release-v1.yml`](.github/workflows/release-v1.yml) on PR merge to `main` (human-gated via PR labels: default `patch`, `bump:minor`, `skip-release` to skip tagging while still cleaning labels, or `bump:major` to guard `@v1` for a manual `v2` release; closed-unmerged PRs automatically strip `review:*` labels).
 
 Local verification (same checks as `lint.yml`):
 

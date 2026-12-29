@@ -14,7 +14,7 @@
 
 ## Hard Boundaries
 - This repository is the single source of truth for `ci-actions@v1`: every consumer repo under `Darkcrown96` pins `@v1`. Changes to `.github/workflows/*.yml`, `actions/**` and `templates/**` must stay backward compatible with existing callers (new inputs need defaults).
-- Release tags are manual: never create or move `v1.x.y` or the floating `@v1` tag, and never add a `VERSION` file. The human publishes tags after merge.
-- Local actions use `Darkcrown96/ci-actions/actions/<name>@v1`: a fix is visible to consumers only after the human moves `@v1`.
+- Release tags (`v1.x.y` and floating `@v1`) are managed by `.github/workflows/release-v1.yml` on human merge to `main` (controlled by human PR labels `bump:minor`, `skip-release`, or manual `v2` guard on `bump:major`): never create or move tags manually, never add a `VERSION` file, and never apply `bump:*` or `skip-release` labels.
+- Local actions invoked by reusable workflows use `Darkcrown96/ci-actions/actions/<name>@v1`: a fix becomes visible to consumers once `release-v1.yml` moves `@v1` on merge to `main` (skipped when `skip-release` or `bump:major` is applied).
 - Keep `README.md` (inputs table, label list, "3 Moments" table) and `templates/` in sync with workflow inputs.
 - Never use `|| true` or weaken a lint check to force green CI.
