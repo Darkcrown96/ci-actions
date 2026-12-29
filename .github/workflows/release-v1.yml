@@ -1,0 +1,133 @@
+name: Release v1
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+concurrency:
+  group: release-v1
+  cancel-in-progress: false
+
+jobs:
+  release-v1:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Resolve release bump mode
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          LABELS=$(jq -r '[.pull_request.labels[]?.name] | join("\n")' "$GITHUB_EVENT_PATH")
+
+          has_label() {
+            printf '%s\n' "$LABELS" | grep -qx "$1"
+          }
+
+          HAS_SKIP=false
+          HAS_BUMP=false
+          if has_label "skip-release"; then
+            HAS_SKIP=true
+          fi
+          if printf '%s\n' "$LABELS" | grep -qE '^bump:(minor|major|patch)$'; then
+            HAS_BUMP=true
+          fi
+
+          if [ "$HAS_SKIP" = "true" ] && [ "$HAS_BUMP" = "true" ]; then
+            echo "::error::Labels 'skip-release' and 'bump:*' are mutually exclusive. Remove one of them."
+            exit 1
+          fi
+
+          if [ "$HAS_SKIP" = "true" ]; then
+            echo "skip-release label detected: skipping v1.x.y tag creation and @v1 update."
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
+          elif has_label "bump:major"; then
+            echo "::warning::bump:major detected: automatic tagging skipped to protect floating @v1. Create v2.0.0 and v2 tags manually after verifying breaking changes."
+            echo "mode=major" >> "$GITHUB_OUTPUT"
+          elif has_label "bump:minor"; then
+            echo "mode=minor" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=patch" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag v1.x.y and update floating v1
+        id: tag
+        if: steps.resolve.outputs.mode == 'patch' || steps.resolve.outputs.mode == 'minor'
+        shell: bash
+        env:
+          BUMP_MODE: ${{ steps.resolve.outputs.mode }}
+        run: |
+          set -euo pipefail
+          LATEST=$(git tag --sort=-v:refname | awk '/^v1\.[0-9]+\.[0-9]+$/ { if (!found) { print; found=1 } }')
+          if [ -z "$LATEST" ]; then
+            echo "::error::No existing v1.x.y tag found; cannot compute next v1 tag."
+            exit 1
+          fi
+
+          VER="${LATEST#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+          case "$BUMP_MODE" in
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            patch) PATCH=$((PATCH + 1)) ;;
+            *)
+              echo "::error::Unexpected bump mode '$BUMP_MODE'."
+              exit 1
+              ;;
+          esac
+
+          NEXT_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+          if git rev-parse -q --verify "refs/tags/${NEXT_TAG}" >/dev/null 2>&1; then
+            echo "::error::Tag '${NEXT_TAG}' already exists!"
+            exit 1
+          fi
+
+          echo "Tagging main ($(git rev-parse --short HEAD)) as ${NEXT_TAG} (previous: ${LATEST}) and updating floating v1..."
+          git tag "$NEXT_TAG"
+          git push origin "refs/tags/${NEXT_TAG}"
+          git tag -f v1
+          git push origin refs/tags/v1 --force
+          echo "tag=${NEXT_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Clean PR review:* and closed issue state labels
+        uses: ./actions/issue-cleanup-on-release
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+          mode: main-only
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+  cleanup-closed-pr:
+    if: github.event.pull_request.merged == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Remove review:* labels from closed PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          PR_NUMBER=$(jq -r '.pull_request.number // empty' "$GITHUB_EVENT_PATH")
+          [ -n "$PR_NUMBER" ] || exit 0
+          while IFS= read -r LBL; do
+            [ -n "$LBL" ] || continue
+            echo "Removing PR label '${LBL}' from closed PR #${PR_NUMBER}..."
+            if ! ERR=$(gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${LBL}" 2>&1); then
+              echo "::warning::Failed to remove label '${LBL}' from PR #${PR_NUMBER}: ${ERR}"
+            fi
+          done < <(
+            jq -r '.pull_request.labels[]?.name | select(. == "review:pending" or . == "review:changes-requested" or . == "review:ready")' "$GITHUB_EVENT_PATH"
+          )
