@@ -10,7 +10,7 @@ inputs:
     required: false
     default: "dev-main"
   github-token:
-    description: "GitHub token with issues: write permission"
+    description: "GitHub token with issues: write and pull-requests: write permissions"
     required: true
 runs:
   using: composite

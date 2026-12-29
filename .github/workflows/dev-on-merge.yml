@@ -84,9 +84,6 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
-      issues: write
     outputs:
       version: ${{ steps.bump.outputs.version }}
       new_sha: ${{ steps.bump.outputs.new_sha }}
@@ -140,6 +137,30 @@ jobs:
           gh api -X DELETE "repos/${REPO}/git/refs/heads/${HEAD_REF}" >/dev/null 2>&1 \
             && echo "Deleted merged head branch '${HEAD_REF}'." \
             || echo "Branch '${HEAD_REF}' already deleted."
+
+  cleanup-closed-pr:
+    if: github.event_name == 'pull_request' && github.event.pull_request.merged == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove review:* labels from closed PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          PR_NUMBER=$(jq -r '.pull_request.number // empty' "$GITHUB_EVENT_PATH")
+          [ -n "$PR_NUMBER" ] || exit 0
+          while IFS= read -r LBL; do
+            [ -n "$LBL" ] || continue
+            echo "Removing PR label '${LBL}' from closed PR #${PR_NUMBER}..."
+            if ! ERR=$(gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${LBL}" 2>&1); then
+              echo "::warning::Failed to remove label '${LBL}' from PR #${PR_NUMBER}: ${ERR}"
+            fi
+          done < <(
+            jq -r '.pull_request.labels[]?.name | select(. == "review:pending" or . == "review:changes-requested" or . == "review:ready")' "$GITHUB_EVENT_PATH"
+          )
 
   docker-dev:
     needs: bump-and-label
