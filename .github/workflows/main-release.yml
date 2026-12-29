@@ -91,11 +91,9 @@ on:
 
 jobs:
   tag-and-release:
+    if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
-      issues: write
     outputs:
       version: ${{ steps.tag.outputs.version }}
       tag: ${{ steps.tag.outputs.tag }}
@@ -165,9 +163,33 @@ jobs:
           prerelease: "false"
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+  cleanup-closed-pr:
+    if: github.event.pull_request.merged == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove review:* labels from closed PR
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          PR_NUMBER=$(jq -r '.pull_request.number // empty' "$GITHUB_EVENT_PATH")
+          [ -n "$PR_NUMBER" ] || exit 0
+          while IFS= read -r LBL; do
+            [ -n "$LBL" ] || continue
+            echo "Removing PR label '${LBL}' from closed PR #${PR_NUMBER}..."
+            if ! ERR=$(gh api -X DELETE "repos/${REPO}/issues/${PR_NUMBER}/labels/${LBL}" 2>&1); then
+              echo "::warning::Failed to remove label '${LBL}' from PR #${PR_NUMBER}: ${ERR}"
+            fi
+          done < <(
+            jq -r '.pull_request.labels[]?.name | select(. == "review:pending" or . == "review:changes-requested" or . == "review:ready")' "$GITHUB_EVENT_PATH"
+          )
+
   docker-release:
     needs: tag-and-release
-    if: inputs.docker && needs.tag-and-release.outputs.skipped != 'true'
+    if: inputs.docker && needs.tag-and-release.result == 'success' && needs.tag-and-release.outputs.skipped != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -199,7 +221,7 @@ jobs:
 
   binaries-release:
     needs: tag-and-release
-    if: (inputs.binaries == 'go' || inputs.binaries == 'rust') && needs.tag-and-release.outputs.skipped != 'true'
+    if: (inputs.binaries == 'go' || inputs.binaries == 'rust') && needs.tag-and-release.result == 'success' && needs.tag-and-release.outputs.skipped != 'true'
     permissions:
       contents: write
     uses: Darkcrown96/ci-actions/.github/workflows/release-binaries-std.yml@v1
